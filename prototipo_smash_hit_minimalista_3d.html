@@ -1,0 +1,1790 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PRISMA // Runner Minimalista 3D</title>
+  <!-- Tipografía moderna limpia -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Tailwind CSS para interfaz minimalista y responsiva -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js r128 vía CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #16222f;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      touch-action: none;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Animaciones sutiles del HUD */
+    @keyframes popGain {
+      0% { transform: scale(1); color: #eceff1; }
+      35% { transform: scale(1.32); color: #00e5ff; text-shadow: 0 0 24px rgba(0, 229, 255, 0.7); }
+      100% { transform: scale(1); color: #eceff1; }
+    }
+
+    @keyframes popLoss {
+      0% { transform: scale(1); color: #eceff1; }
+      30% { transform: scale(1.28) translateX(-3px); color: #ff6e40; text-shadow: 0 0 24px rgba(255, 110, 64, 0.8); }
+      60% { transform: scale(1.1) translateX(3px); color: #ff6e40; }
+      100% { transform: scale(1); color: #eceff1; }
+    }
+
+    @keyframes floatDelta {
+      0% { opacity: 0; transform: translateY(6px) scale(0.9); }
+      20% { opacity: 1; transform: translateY(0px) scale(1); }
+      80% { opacity: 1; transform: translateY(-10px) scale(1); }
+      100% { opacity: 0; transform: translateY(-18px) scale(0.95); }
+    }
+
+    @keyframes tapRipple {
+      0% {
+        transform: translate(-50%, -50%) scale(0.25);
+        opacity: 0.65;
+      }
+      100% {
+        transform: translate(-50%, -50%) scale(1.6);
+        opacity: 0;
+      }
+    }
+
+    .anim-gain {
+      animation: popGain 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .anim-loss {
+      animation: popLoss 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .delta-badge {
+      animation: floatDelta 0.85s ease-out forwards;
+    }
+
+    .tap-ripple {
+      position: fixed;
+      width: 44px;
+      height: 44px;
+      border-radius: 9999px;
+      border: 1.5px solid rgba(236, 239, 241, 0.65);
+      box-shadow: 0 0 12px rgba(0, 229, 255, 0.3);
+      pointer-events: none;
+      animation: tapRipple 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Glassmorphism sutil para paneles flotantes */
+    .glass-panel {
+      background: rgba(22, 34, 47, 0.62);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(176, 190, 197, 0.18);
+      box-shadow: 0 24px 60px rgba(8, 14, 22, 0.55);
+    }
+  </style>
+</head>
+<body class="text-[#eceff1] antialiased">
+
+  <!-- Lienzo 3D Principal -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Capa de destello rojo suave al recibir impacto -->
+  <div id="damage-flash"
+       class="fixed inset-0 pointer-events-none opacity-0 transition-opacity duration-300 z-10"
+       style="background: radial-gradient(circle at center, rgba(255, 110, 64, 0.12) 20%, rgba(255, 82, 50, 0.48) 100%);">
+  </div>
+
+  <!-- Capa de ondas visuales al tocar/hacer clic -->
+  <div id="ripple-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+
+  <!-- HUD Minimalista -->
+  <header id="hud" class="fixed top-0 left-0 right-0 z-20 p-4 sm:p-6 flex items-start justify-between pointer-events-none opacity-0 transition-opacity duration-500">
+    <!-- Esquina Superior Izquierda: Distancia y Puntuación -->
+    <div class="flex flex-col space-y-0.5">
+      <div class="flex items-baseline space-x-2">
+        <span class="text-[11px] uppercase tracking-[0.22em] text-[#b0bec5]/75 font-medium">Distancia</span>
+        <span id="hud-distance" class="text-lg sm:text-xl font-light tracking-wide text-[#eceff1] tabular-nums">0 m</span>
+      </div>
+      <div class="flex items-baseline space-x-2">
+        <span class="text-[11px] uppercase tracking-[0.22em] text-[#b0bec5]/60 font-medium">Puntos</span>
+        <span id="hud-score" class="text-sm sm:text-base font-light tracking-wide text-[#b0bec5] tabular-nums">0</span>
+      </div>
+    </div>
+
+    <!-- Centro Superior: Contador de Esferas y Racha -->
+    <div class="flex flex-col items-center relative">
+      <div class="relative flex items-center justify-center">
+        <!-- Esfera metálica decorativa minimalista -->
+        <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-br from-white via-[#b0bec5] to-[#546e7a] shadow-[0_0_10px_rgba(236,239,241,0.5)] mr-2.5"></span>
+        <span id="hud-spheres" class="text-4xl sm:text-5xl font-extralight tracking-tight text-[#eceff1] tabular-nums leading-none">25</span>
+        <!-- Indicador flotante (+3 / -10) -->
+        <div id="hud-delta-container" class="absolute -right-12 top-1 pointer-events-none"></div>
+      </div>
+
+      <!-- Indicador sutil de Racha / Disparo Múltiple -->
+      <div id="hud-streak-wrapper" class="mt-2 flex flex-col items-center transition-all duration-300 opacity-75">
+        <div class="flex items-center space-x-1.5">
+          <span id="hud-multishot-label" class="text-[10px] uppercase tracking-[0.24em] font-medium text-[#b0bec5]">
+            1 ESFERA
+          </span>
+        </div>
+        <!-- Barra de progreso hacia el siguiente nivel de racha -->
+        <div class="w-24 h-[2px] bg-[#223344] rounded-full overflow-hidden mt-1">
+          <div id="hud-streak-bar" class="h-full bg-[#00e5ff] transition-all duration-200 rounded-full" style="width: 0%;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Esquina Superior Derecha: Botón discreto de Audio -->
+    <div class="pointer-events-auto">
+      <button id="btn-mute"
+              type="button"
+              aria-label="Alternar sonido"
+              class="p-2.5 sm:p-3 rounded-full bg-[#223344]/60 hover:bg-[#223344] border border-[#b0bec5]/20 text-[#eceff1] transition-all duration-200 backdrop-blur-md active:scale-95">
+        <!-- Icono Sonido Activo -->
+        <svg id="icon-sound-on" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H3v6h3l5 4V5z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14" />
+        </svg>
+        <!-- Icono Sonido Silenciado -->
+        <svg id="icon-sound-off" class="w-5 h-5 hidden text-[#ff6e40]" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H3v6h3l5 4V5z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M22 9l-6 6M16 9l6 6" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Pantalla de Inicio -->
+  <section id="screen-start" class="fixed inset-0 z-30 flex flex-col items-center justify-center p-6 pointer-events-auto transition-opacity duration-500">
+    <div class="max-w-md w-full text-center flex flex-col items-center">
+      <span class="text-xs uppercase tracking-[0.38em] text-[#00e5ff] font-medium mb-3">
+        Experiencia Cinética
+      </span>
+      <h1 class="text-5xl sm:text-6xl font-extralight tracking-[0.18em] text-[#eceff1] mb-4">
+        PRISMA
+      </h1>
+      <p class="text-sm sm:text-base font-light text-[#b0bec5] leading-relaxed max-w-xs sm:max-w-sm mb-8">
+        Toca o haz clic para lanzar esferas metálicas. Destruye los cristales cian para recargar munición y abre paso entre las barreras ámbar.
+      </p>
+
+      <!-- Leyenda minimalista de mecánicas -->
+      <div class="grid grid-cols-2 gap-3 w-full max-w-xs mb-9 text-left">
+        <div class="glass-panel rounded-2xl p-3 flex items-center space-x-3">
+          <span class="w-3.5 h-3.5 rotate-45 bg-[#00e5ff] shadow-[0_0_12px_#00e5ff] shrink-0"></span>
+          <div>
+            <div class="text-xs font-medium text-[#eceff1]">+3 Esferas</div>
+            <div class="text-[11px] text-[#b0bec5]/75">Cristal cian</div>
+          </div>
+        </div>
+        <div class="glass-panel rounded-2xl p-3 flex items-center space-x-3">
+          <span class="w-3.5 h-3.5 rounded-xs bg-[#ff6e40] shadow-[0_0_12px_#ff6e40] shrink-0"></span>
+          <div>
+            <div class="text-xs font-medium text-[#eceff1]">-10 Esferas</div>
+            <div class="text-[11px] text-[#b0bec5]/75">Impacto cristal</div>
+          </div>
+        </div>
+      </div>
+
+      <button id="btn-start"
+              type="button"
+              class="px-12 py-4 rounded-full bg-[#eceff1] hover:bg-white text-[#16222f] font-semibold text-sm tracking-[0.28em] uppercase shadow-[0_0_30px_rgba(236,239,241,0.3)] hover:shadow-[0_0_40px_rgba(0,229,255,0.5)] transition-all duration-300 active:scale-95">
+        JUGAR
+      </button>
+    </div>
+  </section>
+
+  <!-- Pantalla de Game Over -->
+  <section id="screen-gameover" class="fixed inset-0 z-30 hidden flex-col items-center justify-center p-6 bg-[#16222f]/55 backdrop-blur-sm pointer-events-auto transition-opacity duration-300">
+    <div class="glass-panel rounded-3xl p-8 sm:p-10 max-w-sm w-full text-center flex flex-col items-center">
+      <span class="text-[11px] uppercase tracking-[0.32em] text-[#ff6e40] font-medium mb-2">
+        Sin Esferas
+      </span>
+      <h2 class="text-3xl sm:text-4xl font-extralight tracking-[0.14em] text-[#eceff1] mb-7">
+        FIN DEL RECORRIDO
+      </h2>
+
+      <!-- Métricas finales -->
+      <div class="w-full space-y-4 mb-8 border-y border-[#b0bec5]/15 py-5">
+        <div class="flex justify-between items-baseline">
+          <span class="text-xs uppercase tracking-[0.2em] text-[#b0bec5]">Puntuación</span>
+          <span id="go-score" class="text-2xl font-light text-[#eceff1] tabular-nums">0</span>
+        </div>
+        <div class="flex justify-between items-baseline">
+          <span class="text-xs uppercase tracking-[0.2em] text-[#b0bec5]">Distancia</span>
+          <span id="go-distance" class="text-lg font-light text-[#b0bec5] tabular-nums">0 m</span>
+        </div>
+        <div class="flex justify-between items-baseline pt-1">
+          <span class="text-xs uppercase tracking-[0.2em] text-[#00e5ff]">Mejor Récord</span>
+          <span id="go-best" class="text-lg font-medium text-[#00e5ff] tabular-nums">0</span>
+        </div>
+      </div>
+
+      <button id="btn-retry"
+              type="button"
+              class="w-full py-4 rounded-full bg-[#eceff1] hover:bg-white text-[#16222f] font-semibold text-sm tracking-[0.26em] uppercase shadow-[0_0_25px_rgba(236,239,241,0.25)] hover:shadow-[0_0_35px_rgba(0,229,255,0.45)] transition-all duration-200 active:scale-95">
+        REINTENTAR
+      </button>
+    </div>
+  </section>
+
+  <script>
+    /**
+     * ============================================================================
+     * 1. MOTOR DE AUDIO PROCEDURAL (Web Audio API)
+     * Genera todos los efectos de sonido y música ambiental sin archivos externos.
+     * ============================================================================
+     */
+    class ProceduralAudio {
+      constructor() {
+        this.ctx = null;
+        this.masterGain = null;
+        this.musicGain = null;
+        this.sfxGain = null;
+        this.musicFilter = null;
+        this.isMuted = false;
+        this.isMusicPlaying = false;
+        this.noiseBuffer = null;
+        this.chordTimer = null;
+        this.chordStep = 0;
+
+        // Progresión armónica fría y minimalista (Do menor 9 / La bemol Maj7 / Fa menor 9 / Sol menor 7)
+        this.chords = [
+          [130.81, 155.56, 196.00, 233.08, 293.66], // Cm9
+          [103.83, 155.56, 196.00, 233.08, 311.13], // AbMaj9
+          [87.31,  130.81, 174.61, 207.65, 261.63], // Fm9
+          [98.00,  146.83, 196.00, 233.08, 293.66]  // Gm7
+        ];
+      }
+
+      /**
+       * Inicializa el contexto de audio tras la primera interacción del usuario.
+       */
+      init() {
+        if (this.ctx) {
+          if (this.ctx.state === 'suspended') {
+            this.ctx.resume();
+          }
+          return;
+        }
+
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        this.ctx = new AudioCtx();
+
+        // Nodo maestro
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = this.isMuted ? 0 : 0.85;
+        this.masterGain.connect(this.ctx.destination);
+
+        // Bus de efectos de sonido (SFX)
+        this.sfxGain = this.ctx.createGain();
+        this.sfxGain.gain.value = 0.9;
+        this.sfxGain.connect(this.masterGain);
+
+        // Bus de música ambiental con filtro paso bajo dinámico
+        this.musicFilter = this.ctx.createBiquadFilter();
+        this.musicFilter.type = 'lowpass';
+        this.musicFilter.frequency.value = 420;
+        this.musicFilter.Q.value = 1.4;
+
+        this.musicGain = this.ctx.createGain();
+        this.musicGain.gain.value = 0.22;
+
+        this.musicFilter.connect(this.musicGain);
+        this.musicGain.connect(this.masterGain);
+
+        // Pre-generar buffer de ruido blanco de 1.5 segundos para fracturas de cristal
+        const sampleRate = this.ctx.sampleRate;
+        const length = Math.floor(sampleRate * 1.5);
+        this.noiseBuffer = this.ctx.createBuffer(1, length, sampleRate);
+        const data = this.noiseBuffer.getChannelData(0);
+        for (let i = 0; i < length; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+
+        this.startAmbientMusic();
+      }
+
+      /**
+       * Alterna silencio global.
+       */
+      toggleMute() {
+        this.isMuted = !this.isMuted;
+        if (this.masterGain && this.ctx) {
+          this.masterGain.gain.setTargetAtTime(this.isMuted ? 0 : 0.85, this.ctx.currentTime, 0.04);
+        }
+        return this.isMuted;
+      }
+
+      /**
+       * Inicia el sintetizador ambiental generativo.
+       */
+      startAmbientMusic() {
+        if (this.isMusicPlaying || !this.ctx) return;
+        this.isMusicPlaying = true;
+
+        const playNextChord = () => {
+          if (!this.ctx || !this.isMusicPlaying) return;
+          const now = this.ctx.currentTime;
+          const chord = this.chords[this.chordStep % this.chords.length];
+          this.chordStep++;
+
+          const duration = 4.2;
+
+          chord.forEach((freq, idx) => {
+            const osc = this.ctx.createOscillator();
+            const voiceGain = this.ctx.createGain();
+
+            osc.type = idx === 0 ? 'sine' : 'triangle';
+            // Leve desafinación orgánica para amplitud estéreo/coral
+            const detune = (idx % 2 === 0 ? 1 : -1) * 3.5;
+            osc.frequency.setValueAtTime(freq, now);
+            osc.detune.setValueAtTime(detune, now);
+
+            const peak = idx === 0 ? 0.22 : 0.085;
+            voiceGain.gain.setValueAtTime(0.0001, now);
+            voiceGain.gain.linearRampToValueAtTime(peak, now + 1.1);
+            voiceGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+            osc.connect(voiceGain);
+            voiceGain.connect(this.musicFilter);
+
+            osc.start(now);
+            osc.stop(now + duration + 0.05);
+          });
+
+          this.chordTimer = setTimeout(playNextChord, 3400);
+        };
+
+        playNextChord();
+      }
+
+      /**
+       * Modula el brillo e intensidad de la música ambiental según la velocidad del jugador.
+       * @param {number} speedRatio Valor normalizado entre 0 y 1
+       */
+      updateMusicIntensity(speedRatio) {
+        if (!this.ctx || !this.musicFilter || !this.musicGain) return;
+        const clamped = Math.max(0, Math.min(1, speedRatio));
+        const targetCutoff = 380 + clamped * 950;
+        const targetVol = 0.20 + clamped * 0.12;
+        this.musicFilter.frequency.setTargetAtTime(targetCutoff, this.ctx.currentTime, 0.25);
+        this.musicGain.gain.setTargetAtTime(targetVol, this.ctx.currentTime, 0.25);
+      }
+
+      /**
+       * Sonido metálico y grave al lanzar una esfera.
+       */
+      playThrow(multishotCount = 1) {
+        if (!this.ctx || this.isMuted) return;
+        const now = this.ctx.currentTime;
+
+        // 1. Golpe grave neumático/mecánico
+        const subOsc = this.ctx.createOscillator();
+        const subGain = this.ctx.createGain();
+        subOsc.type = 'sine';
+        subOsc.frequency.setValueAtTime(195 + (multishotCount - 1) * 25, now);
+        subOsc.frequency.exponentialRampToValueAtTime(52, now + 0.14);
+
+        subGain.gain.setValueAtTime(0.28, now);
+        subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+        subOsc.connect(subGain);
+        subGain.connect(this.sfxGain);
+        subOsc.start(now);
+        subOsc.stop(now + 0.17);
+
+        // 2. Timbre metálico de acero
+        const metalOsc = this.ctx.createOscillator();
+        const metalGain = this.ctx.createGain();
+        metalOsc.type = 'triangle';
+        const baseFreq = 760 + (Math.random() - 0.5) * 40;
+        metalOsc.frequency.setValueAtTime(baseFreq, now);
+        metalOsc.frequency.exponentialRampToValueAtTime(baseFreq * 1.38, now + 0.08);
+
+        metalGain.gain.setValueAtTime(0.09, now);
+        metalGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+        metalOsc.connect(metalGain);
+        metalGain.connect(this.sfxGain);
+        metalOsc.start(now);
+        metalOsc.stop(now + 0.12);
+      }
+
+      /**
+       * Sonido agudo y cristalino al romper cristales.
+       * @param {boolean} isRecharge Si true, añade un acorde armónico brillante de recarga.
+       */
+      playShatter(isRecharge = false) {
+        if (!this.ctx || this.isMuted) return;
+        const now = this.ctx.currentTime;
+
+        // 1. Ráfaga de ruido filtrado de alta frecuencia (fragmentos de vidrio)
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+
+        const highpass = this.ctx.createBiquadFilter();
+        highpass.type = 'highpass';
+        highpass.frequency.setValueAtTime(2400, now);
+
+        const bandpass = this.ctx.createBiquadFilter();
+        bandpass.type = 'bandpass';
+        bandpass.frequency.setValueAtTime(4800 + Math.random() * 1400, now);
+        bandpass.Q.value = 1.8;
+
+        const noiseGain = this.ctx.createGain();
+        noiseGain.gain.setValueAtTime(0.32, now);
+        noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+        noise.connect(highpass);
+        highpass.connect(bandpass);
+        bandpass.connect(noiseGain);
+        noiseGain.connect(this.sfxGain);
+
+        noise.start(now);
+        noise.stop(now + 0.25);
+
+        // 2. Destellos armónicos agudos (tink-tink cristalinos)
+        const partials = isRecharge
+          ? [1760, 2349.32, 3135.96, 4186.01] // Armónicos brillantes cian
+          : [2100 + Math.random() * 400, 3250 + Math.random() * 600, 4700 + Math.random() * 800];
+
+        partials.forEach((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          const delay = idx * 0.018;
+
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + delay);
+          osc.frequency.exponentialRampToValueAtTime(freq * 0.96, now + delay + 0.26);
+
+          const amp = isRecharge ? 0.12 : 0.08;
+          gain.gain.setValueAtTime(0.0001, now + delay);
+          gain.gain.linearRampToValueAtTime(amp, now + delay + 0.006);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + 0.28);
+
+          osc.connect(gain);
+          gain.connect(this.sfxGain);
+          osc.start(now + delay);
+          osc.stop(now + delay + 0.3);
+        });
+      }
+
+      /**
+       * Sonido grave y seco al chocar contra un obstáculo de cristal.
+       */
+      playCrash() {
+        if (!this.ctx || this.isMuted) return;
+        const now = this.ctx.currentTime;
+
+        // 1. Sub-bajo contundente
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(125, now);
+        osc.frequency.exponentialRampToValueAtTime(28, now + 0.42);
+
+        gain.gain.setValueAtTime(0.65, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+
+        osc.connect(gain);
+        gain.connect(this.sfxGain);
+        osc.start(now);
+        osc.stop(now + 0.46);
+
+        // 2. Impacto seco con ruido paso bajo
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+
+        const lowpass = this.ctx.createBiquadFilter();
+        lowpass.type = 'lowpass';
+        lowpass.frequency.setValueAtTime(900, now);
+        lowpass.frequency.exponentialRampToValueAtTime(140, now + 0.35);
+
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.5, now);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+        noise.connect(lowpass);
+        lowpass.connect(nGain);
+        nGain.connect(this.sfxGain);
+
+        noise.start(now);
+        noise.stop(now + 0.38);
+
+        // 3. También rompe el cristal del obstáculo
+        this.playShatter(false);
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 2. PROTOTIPO PRINCIPAL: ESCENA 3D, GENERACIÓN PROCEDURAL Y FÍSICA
+     * ============================================================================
+     */
+    class PrismaGame {
+      constructor() {
+        // Estado del juego
+        this.state = 'START'; // 'START' | 'PLAYING' | 'GAMEOVER'
+        this.spheres = 25;
+        this.distance = 0;
+        this.bonusScore = 0;
+        this.streak = 0;
+        this.bestScore = parseInt(localStorage.getItem('prisma_best_score') || '0', 10);
+
+        // Movimiento sobre rieles
+        this.playerZ = 0;
+        this.baseSpeed = 19;
+        this.currentSpeed = 19;
+        this.maxSpeed = 44;
+        this.elapsedTime = 0;
+        this.shakeIntensity = 0;
+        this.gameOverGraceTimer = 0;
+
+        // Colecciones activas en escena
+        this.segments = [];
+        this.nextSegmentZ = -20;
+        this.segmentLength = 26;
+
+        this.projectiles = [];
+        this.obstacles = []; // Cristales peligrosos, cristales de recarga y soportes
+        this.shards = [];    // Fragmentos de cristal tras fractura
+
+        // Audio
+        this.audio = new ProceduralAudio();
+
+        // Referencias DOM
+        this.canvas = document.getElementById('game-canvas');
+        this.hudEl = document.getElementById('hud');
+        this.hudSpheresEl = document.getElementById('hud-spheres');
+        this.hudDeltaContainer = document.getElementById('hud-delta-container');
+        this.hudDistanceEl = document.getElementById('hud-distance');
+        this.hudScoreEl = document.getElementById('hud-score');
+        this.hudMultishotLabel = document.getElementById('hud-multishot-label');
+        this.hudStreakBar = document.getElementById('hud-streak-bar');
+        this.damageFlashEl = document.getElementById('damage-flash');
+        this.rippleLayerEl = document.getElementById('ripple-layer');
+
+        this.screenStartEl = document.getElementById('screen-start');
+        this.screenGameOverEl = document.getElementById('screen-gameover');
+        this.goScoreEl = document.getElementById('go-score');
+        this.goDistanceEl = document.getElementById('go-distance');
+        this.goBestEl = document.getElementById('go-best');
+
+        // Inicializar Three.js y recursos compartidos
+        this.initThree();
+        this.initSharedAssets();
+        this.resetWorld();
+        this.bindEvents();
+
+        // Iniciar bucle de renderizado
+        this.lastFrameTime = performance.now();
+        this.animate = this.animate.bind(this);
+        requestAnimationFrame(this.animate);
+      }
+
+      /**
+       * Configura escena, cámara, luces dinámicas y niebla exponencial.
+       */
+      initThree() {
+        this.scene = new THREE.Scene();
+        this.scene.background = new THREE.Color(0x16222f);
+        this.scene.fog = new THREE.FogExp2(0x16222f, 0.0145);
+
+        const aspect = window.innerWidth / window.innerHeight;
+        this.camera = new THREE.PerspectiveCamera(62, aspect, 0.1, 150);
+        this.camera.position.set(0, 2.3, 0);
+
+        this.renderer = new THREE.WebGLRenderer({
+          canvas: this.canvas,
+          antialias: true,
+          powerPreference: 'high-performance'
+        });
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 1.15;
+
+        // Iluminación arquitectónica fría
+        const hemiLight = new THREE.HemisphereLight(0xeceff1, 0x16222f, 0.9);
+        this.scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.95);
+        dirLight.position.set(6, 14, 10);
+        this.scene.add(dirLight);
+        this.dirLight = dirLight;
+
+        // Luz puntual dinámica que acompaña al jugador e ilumina los cristales cercanos
+        this.playerLight = new THREE.PointLight(0xb0bec5, 1.35, 36, 1.4);
+        this.playerLight.position.set(0, 3.2, -4);
+        this.scene.add(this.playerLight);
+
+        // Raycaster para proyectar apuntado 2D -> 3D
+        this.raycaster = new THREE.Raycaster();
+        this.pointerNDC = new THREE.Vector2();
+      }
+
+      /**
+       * Crea geometrías y materiales reutilizables para garantizar 60 FPS sin fugas de memoria.
+       */
+      initSharedAssets() {
+        // Dimensiones del pasillo arquitectónico
+        this.corridorWidth = 10.5;
+        this.corridorHeight = 7.2;
+
+        // Materiales arquitectónicos
+        this.matFloor = new THREE.MeshStandardMaterial({
+          color: 0x1b2938,
+          roughness: 0.65,
+          metalness: 0.2
+        });
+
+        this.matWall = new THREE.MeshStandardMaterial({
+          color: 0x223344,
+          roughness: 0.75,
+          metalness: 0.15
+        });
+
+        this.matPillar = new THREE.MeshStandardMaterial({
+          color: 0x2c4054,
+          roughness: 0.5,
+          metalness: 0.3
+        });
+
+        this.matGuideLine = new THREE.MeshBasicMaterial({
+          color: 0x546e7a,
+          transparent: true,
+          opacity: 0.45
+        });
+
+        // Material metálico de las esferas lanzadas
+        this.matSphere = new THREE.MeshStandardMaterial({
+          color: 0xeceff1,
+          metalness: 0.92,
+          roughness: 0.14
+        });
+
+        // Cristal Cian de Recarga (Octaedro/Pirámide brillante)
+        this.matCyanCrystal = new THREE.MeshPhysicalMaterial({
+          color: 0x00e5ff,
+          emissive: 0x006064,
+          emissiveIntensity: 0.45,
+          metalness: 0.1,
+          roughness: 0.08,
+          transparent: true,
+          opacity: 0.86,
+          reflectivity: 1.0,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.05
+        });
+
+        // Cristal Ámbar/Coral para obstáculos peligrosos
+        this.matDangerCrystal = new THREE.MeshPhysicalMaterial({
+          color: 0xff6e40,
+          emissive: 0xbf360c,
+          emissiveIntensity: 0.25,
+          metalness: 0.1,
+          roughness: 0.1,
+          transparent: true,
+          opacity: 0.78,
+          reflectivity: 0.95,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.06
+        });
+
+        // Cristal secundario ámbar dorado para variedad visual
+        this.matAmberCrystal = new THREE.MeshPhysicalMaterial({
+          color: 0xffab40,
+          emissive: 0xe65100,
+          emissiveIntensity: 0.22,
+          metalness: 0.1,
+          roughness: 0.1,
+          transparent: true,
+          opacity: 0.78,
+          reflectivity: 0.95,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.06
+        });
+
+        // Cristal translúcido gris-azulado para soportes/pedestales
+        this.matPedestalGlass = new THREE.MeshPhysicalMaterial({
+          color: 0xb0bec5,
+          metalness: 0.15,
+          roughness: 0.16,
+          transparent: true,
+          opacity: 0.68,
+          clearcoat: 0.8
+        });
+
+        // Materiales de fragmentos (shards)
+        this.matShardCyan = new THREE.MeshPhysicalMaterial({
+          color: 0x00e5ff,
+          emissive: 0x00838f,
+          emissiveIntensity: 0.35,
+          roughness: 0.12,
+          metalness: 0.15,
+          transparent: true,
+          opacity: 0.85,
+          side: THREE.DoubleSide
+        });
+
+        this.matShardDanger = new THREE.MeshPhysicalMaterial({
+          color: 0xff7043,
+          emissive: 0xd84315,
+          emissiveIntensity: 0.22,
+          roughness: 0.14,
+          metalness: 0.15,
+          transparent: true,
+          opacity: 0.8,
+          side: THREE.DoubleSide
+        });
+
+        this.matShardPedestal = new THREE.MeshPhysicalMaterial({
+          color: 0xcfd8dc,
+          roughness: 0.18,
+          metalness: 0.2,
+          transparent: true,
+          opacity: 0.75,
+          side: THREE.DoubleSide
+        });
+
+        // Geometrías compartidas
+        this.geoSphere = new THREE.SphereGeometry(0.24, 18, 18);
+        this.geoCrystalOcta = new THREE.OctahedronGeometry(0.68, 0);
+        this.geoShard = new THREE.TetrahedronGeometry(0.32, 0);
+
+        // Geometrías pre-construidas del segmento de túnel
+        this.geoFloor = new THREE.PlaneGeometry(this.corridorWidth, this.segmentLength);
+        this.geoWall = new THREE.PlaneGeometry(this.segmentLength, this.corridorHeight);
+        this.geoPillar = new THREE.BoxGeometry(0.55, this.corridorHeight, 0.75);
+        this.geoCeilingBeam = new THREE.BoxGeometry(this.corridorWidth, 0.45, 0.65);
+        this.geoFloorLine = new THREE.PlaneGeometry(0.08, this.segmentLength);
+      }
+
+      /**
+       * Limpia todos los objetos dinámicos y reinicia el túnel infinito.
+       */
+      resetWorld() {
+        // Eliminar segmentos
+        for (const seg of this.segments) {
+          this.scene.remove(seg.group);
+        }
+        this.segments = [];
+
+        // Eliminar proyectiles
+        for (const proj of this.projectiles) {
+          this.scene.remove(proj.mesh);
+        }
+        this.projectiles = [];
+
+        // Eliminar obstáculos y liberar geometrías únicas
+        for (const obs of this.obstacles) {
+          this.scene.remove(obs.mesh);
+          if (obs.customGeo) obs.mesh.geometry.dispose();
+        }
+        this.obstacles = [];
+
+        // Eliminar fragmentos activos
+        for (const shard of this.shards) {
+          this.scene.remove(shard.mesh);
+        }
+        this.shards = [];
+
+        // Reiniciar parámetros del jugador
+        this.playerZ = 0;
+        this.currentSpeed = this.baseSpeed;
+        this.spheres = 25;
+        this.distance = 0;
+        this.bonusScore = 0;
+        this.streak = 0;
+        this.shakeIntensity = 0;
+        this.gameOverGraceTimer = 0;
+
+        this.camera.position.set(0, 2.3, 0);
+        this.camera.rotation.set(0, 0, 0);
+
+        // Generar los primeros segmentos del pasillo por delante
+        this.nextSegmentZ = 10;
+        for (let i = 0; i < 8; i++) {
+          this.spawnSegment(i < 2); // Los primeros 2 segmentos son suaves para despegar con fluidez
+        }
+
+        this.updateHUD();
+      }
+
+      /**
+       * Inicia o reinicia la partida.
+       */
+      startGame() {
+        this.audio.init();
+        this.resetWorld();
+        this.state = 'PLAYING';
+
+        this.screenStartEl.classList.add('opacity-0', 'pointer-events-none');
+        setTimeout(() => {
+          if (this.state === 'PLAYING') {
+            this.screenStartEl.classList.add('hidden');
+          }
+        }, 400);
+
+        this.screenGameOverEl.classList.add('hidden');
+        this.screenGameOverEl.classList.remove('flex');
+        this.hudEl.classList.remove('opacity-0');
+      }
+
+      /**
+       * Finaliza la partida y guarda récord en localStorage.
+       */
+      triggerGameOver() {
+        if (this.state === 'GAMEOVER') return;
+        this.state = 'GAMEOVER';
+
+        const totalScore = Math.floor(this.distance) + this.bonusScore;
+        if (totalScore > this.bestScore) {
+          this.bestScore = totalScore;
+          localStorage.setItem('prisma_best_score', String(this.bestScore));
+        }
+
+        this.goScoreEl.textContent = totalScore.toLocaleString('es-ES');
+        this.goDistanceEl.textContent = `${Math.floor(this.distance)} m`;
+        this.goBestEl.textContent = this.bestScore.toLocaleString('es-ES');
+
+        this.screenGameOverEl.classList.remove('hidden');
+        this.screenGameOverEl.classList.add('flex');
+      }
+
+      /**
+       * Crea un tramo arquitectónico del túnel y genera patrones procedurales de obstáculos.
+       */
+      spawnSegment(isSafeIntro = false) {
+        const zCenter = this.nextSegmentZ - this.segmentLength * 0.5;
+        const group = new THREE.Group();
+        group.position.z = zCenter;
+
+        // Suelo
+        const floor = new THREE.Mesh(this.geoFloor, this.matFloor);
+        floor.rotation.x = -Math.PI / 2;
+        group.add(floor);
+
+        // Líneas guía minimalistas en el suelo para sensación de velocidad
+        const leftLine = new THREE.Mesh(this.geoFloorLine, this.matGuideLine);
+        leftLine.rotation.x = -Math.PI / 2;
+        leftLine.position.set(-2.4, 0.01, 0);
+        group.add(leftLine);
+
+        const rightLine = new THREE.Mesh(this.geoFloorLine, this.matGuideLine);
+        rightLine.rotation.x = -Math.PI / 2;
+        rightLine.position.set(2.4, 0.01, 0);
+        group.add(rightLine);
+
+        // Paredes laterales
+        const halfW = this.corridorWidth * 0.5;
+        const halfH = this.corridorHeight * 0.5;
+
+        const leftWall = new THREE.Mesh(this.geoWall, this.matWall);
+        leftWall.rotation.y = Math.PI / 2;
+        leftWall.position.set(-halfW, halfH, 0);
+        group.add(leftWall);
+
+        const rightWall = new THREE.Mesh(this.geoWall, this.matWall);
+        rightWall.rotation.y = -Math.PI / 2;
+        rightWall.position.set(halfW, halfH, 0);
+        group.add(rightWall);
+
+        // Columnas arquitectónicas rítmicas y vigas superiores (2 marcos por segmento)
+        const frameOffsets = [-this.segmentLength * 0.25, this.segmentLength * 0.25];
+        for (const zOff of frameOffsets) {
+          const pLeft = new THREE.Mesh(this.geoPillar, this.matPillar);
+          pLeft.position.set(-halfW + 0.25, halfH, zOff);
+          group.add(pLeft);
+
+          const pRight = new THREE.Mesh(this.geoPillar, this.matPillar);
+          pRight.position.set(halfW - 0.25, halfH, zOff);
+          group.add(pRight);
+
+          const beam = new THREE.Mesh(this.geoCeilingBeam, this.matPillar);
+          beam.position.set(0, this.corridorHeight - 0.2, zOff);
+          group.add(beam);
+        }
+
+        this.scene.add(group);
+        this.segments.push({
+          group,
+          zEnd: this.nextSegmentZ - this.segmentLength
+        });
+
+        // Poblar con cristales y obstáculos procedurales
+        if (isSafeIntro) {
+          // Cristales de recarga iniciales para invitación visual
+          this.createCrystalPedestal(-2.6, 1.5, zCenter - 2);
+          this.createCrystalPedestal(2.6, 1.5, zCenter - 8);
+        } else {
+          this.populateSegmentObstacles(zCenter);
+        }
+
+        this.nextSegmentZ -= this.segmentLength;
+      }
+
+      /**
+       * Selecciona y construye un patrón procedural variado dentro del segmento.
+       */
+      populateSegmentObstacles(zCenter) {
+        const patternRoll = Math.random();
+
+        if (patternRoll < 0.24) {
+          // PATRÓN 1: Paneles estáticos verticales u horizontales + cristal de recarga
+          const horizontal = Math.random() < 0.45;
+          if (horizontal) {
+            // Barrera horizontal a la altura de la vista (obliga a romperla para pasar)
+            this.createGlassObstacle({
+              type: 'danger',
+              x: 0,
+              y: 2.35,
+              z: zCenter,
+              w: 6.2,
+              h: 1.55,
+              d: 0.34,
+              amber: Math.random() < 0.5
+            });
+            // Cristal de recarga lateral
+            const side = Math.random() < 0.5 ? -3.4 : 3.4;
+            this.createCrystalPedestal(side, 1.4, zCenter + 4.5);
+          } else {
+            // Dos pilares verticales bloqueando carriles
+            const leftSide = Math.random() < 0.5;
+            this.createGlassObstacle({
+              type: 'danger',
+              x: leftSide ? -1.4 : 1.4,
+              y: 2.5,
+              z: zCenter,
+              w: 2.7,
+              h: 5.0,
+              d: 0.34,
+              amber: false
+            });
+            this.createCrystalPedestal(leftSide ? 2.7 : -2.7, 1.6, zCenter - 3);
+          }
+        } else if (patternRoll < 0.50) {
+          // PATRÓN 2: Puertas corredizas rítmicas (dos paneles que se abren y cierran)
+          const phase = Math.random() * Math.PI * 2;
+          const speed = 2.0 + Math.random() * 1.1;
+
+          this.createGlassObstacle({
+            type: 'danger',
+            x: -2.2,
+            y: 2.6,
+            z: zCenter,
+            w: 4.2,
+            h: 5.2,
+            d: 0.35,
+            amber: true,
+            motion: {
+              kind: 'door',
+              dir: -1,
+              baseX: -2.4,
+              amp: 1.65,
+              speed,
+              phase
+            }
+          });
+
+          this.createGlassObstacle({
+            type: 'danger',
+            x: 2.2,
+            y: 2.6,
+            z: zCenter,
+            w: 4.2,
+            h: 5.2,
+            d: 0.35,
+            amber: true,
+            motion: {
+              kind: 'door',
+              dir: 1,
+              baseX: 2.4,
+              amp: 1.65,
+              speed,
+              phase
+            }
+          });
+
+          // Cristal de recarga detrás de las puertas
+          this.createCrystalPedestal(0, 1.35, zCenter - 6.5);
+        } else if (patternRoll < 0.76) {
+          // PATRÓN 3: Barra o péndulo giratorio de cristal
+          const isCross = Math.random() < 0.38;
+          const rotSpeed = (Math.random() < 0.5 ? 1 : -1) * (1.25 + Math.random() * 0.85);
+
+          this.createGlassObstacle({
+            type: 'danger',
+            x: 0,
+            y: 2.55,
+            z: zCenter,
+            w: 6.4,
+            h: 0.78,
+            d: 0.36,
+            amber: false,
+            motion: {
+              kind: 'rotate',
+              rotSpeed,
+              initialAngle: Math.random() * Math.PI
+            }
+          });
+
+          if (isCross) {
+            this.createGlassObstacle({
+              type: 'danger',
+              x: 0,
+              y: 2.55,
+              z: zCenter,
+              w: 0.78,
+              h: 5.4,
+              d: 0.36,
+              amber: true,
+              motion: {
+                kind: 'rotate',
+                rotSpeed,
+                initialAngle: Math.random() * Math.PI
+              }
+            });
+          }
+
+          // Cristales de recarga en los flancos
+          this.createCrystalPedestal(-3.3, 1.45, zCenter + 4);
+          this.createCrystalPedestal(3.3, 1.45, zCenter - 4);
+        } else {
+          // PATRÓN 4: Galería de cristales de recarga sobre soportes + barrera baja
+          this.createCrystalPedestal(-2.9, 1.55, zCenter + 4);
+          this.createCrystalPedestal(2.9, 1.55, zCenter + 1);
+          this.createCrystalPedestal(0, 2.0, zCenter - 5);
+
+          // Panel inferior peligroso en el centro
+          this.createGlassObstacle({
+            type: 'danger',
+            x: 0,
+            y: 1.25,
+            z: zCenter - 1.5,
+            w: 4.6,
+            h: 2.5,
+            d: 0.34,
+            amber: true
+          });
+        }
+      }
+
+      /**
+       * Crea un cristal de recarga cian montado sobre una columna/pedestal de cristal.
+       * Romper tanto la pirámide/octaedro como su soporte otorga +3 esferas.
+       */
+      createCrystalPedestal(x, pedestalHeight, z) {
+        const pedestalWidth = 0.62;
+        const pedestalDepth = 0.62;
+
+        // Soporte/columna de cristal translúcido
+        const pedGeo = new THREE.BoxGeometry(pedestalWidth, pedestalHeight, pedestalDepth);
+        const pedMesh = new THREE.Mesh(pedGeo, this.matPedestalGlass);
+        pedMesh.position.set(x, pedestalHeight * 0.5, z);
+        this.scene.add(pedMesh);
+
+        // Octaedro/pirámide cian flotando justo encima del soporte
+        const crystalY = pedestalHeight + 0.78;
+        const crystalMesh = new THREE.Mesh(this.geoCrystalOcta, this.matCyanCrystal);
+        crystalMesh.position.set(x, crystalY, z);
+        this.scene.add(crystalMesh);
+
+        const crystalObj = {
+          id: Math.random(),
+          type: 'recharge',
+          mesh: crystalMesh,
+          customGeo: false,
+          halfExtents: new THREE.Vector3(0.75, 0.78, 0.75),
+          destroyed: false,
+          spinSpeed: 2.1,
+          baseY: crystalY,
+          linkedOther: null
+        };
+
+        const pedestalObj = {
+          id: Math.random(),
+          type: 'pedestal',
+          mesh: pedMesh,
+          customGeo: true,
+          halfExtents: new THREE.Vector3(pedestalWidth * 0.55, pedestalHeight * 0.52, pedestalDepth * 0.55),
+          destroyed: false,
+          linkedOther: crystalObj
+        };
+
+        crystalObj.linkedOther = pedestalObj;
+
+        this.obstacles.push(crystalObj, pedestalObj);
+      }
+
+      /**
+       * Crea un panel/barra de cristal peligroso (estático, deslizante o giratorio).
+       */
+      createGlassObstacle({ type, x, y, z, w, h, d, amber = false, motion = null }) {
+        const geo = new THREE.BoxGeometry(w, h, d);
+        const mat = amber ? this.matAmberCrystal : this.matDangerCrystal;
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(x, y, z);
+
+        if (motion && motion.kind === 'rotate') {
+          mesh.rotation.z = motion.initialAngle || 0;
+        }
+
+        this.scene.add(mesh);
+
+        this.obstacles.push({
+          id: Math.random(),
+          type,
+          mesh,
+          customGeo: true,
+          halfExtents: new THREE.Vector3(w * 0.5, h * 0.5, d * 0.5),
+          destroyed: false,
+          motion
+        });
+      }
+
+      /**
+       * Lanza una ráfaga de 1, 2 o 3 esferas metálicas hacia el punto apuntado en pantalla.
+       */
+      fireSpheres(clientX, clientY) {
+        if (this.state !== 'PLAYING') return;
+        if (this.spheres <= 0) return;
+
+        // Consumir 1 esfera del inventario por ráfaga
+        this.spheres = Math.max(0, this.spheres - 1);
+        this.updateHUD('shoot');
+
+        // Determinar multiplicador de racha actual (1, 2 o 3 esferas por el costo de 1)
+        const multishot = this.getMultishotCount();
+        this.audio.playThrow(multishot);
+
+        // Proyectar coordenadas de pantalla (NDC) con Raycaster
+        const rect = this.canvas.getBoundingClientRect();
+        this.pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        this.pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+        this.raycaster.setFromCamera(this.pointerNDC, this.camera);
+
+        // Comprobar si el rayo apunta directamente a algún cristal/obstáculo cercano
+        const targetMeshes = [];
+        for (const obs of this.obstacles) {
+          if (!obs.destroyed && obs.mesh.position.z < this.camera.position.z - 1.5) {
+            targetMeshes.push(obs.mesh);
+          }
+        }
+
+        let aimPoint = new THREE.Vector3();
+        const hits = this.raycaster.intersectObjects(targetMeshes, false);
+
+        if (hits.length > 0 && hits[0].distance < 95) {
+          aimPoint.copy(hits[0].point);
+          // Ligera compensación por caída gravitatoria según distancia
+          const estFlightTime = hits[0].distance / (this.currentSpeed + 58);
+          aimPoint.y += 0.5 * 14.5 * estFlightTime * estFlightTime * 0.85;
+        } else {
+          this.raycaster.ray.at(52, aimPoint);
+          aimPoint.y += 1.4;
+        }
+
+        // Objeto compartido para rastrear si al menos una esfera de esta ráfaga acierta a un cristal de recarga
+        const volleyTracker = {
+          activeCount: multishot,
+          hitRecharge: false
+        };
+
+        // Configuración de dispersión paralela para racha x2 y x3
+        const offsets = multishot === 1
+          ? [0]
+          : multishot === 2
+            ? [-0.34, 0.34]
+            : [-0.52, 0, 0.52];
+
+        for (let i = 0; i < multishot; i++) {
+          const lateralOffset = offsets[i];
+
+          // Posición de salida justo debajo de la cámara
+          const origin = new THREE.Vector3(
+            this.camera.position.x + lateralOffset * 0.65,
+            this.camera.position.y - 0.35,
+            this.camera.position.z - 0.6
+          );
+
+          const target = aimPoint.clone();
+          target.x += lateralOffset;
+
+          const dir = target.sub(origin).normalize();
+          const throwSpeed = this.currentSpeed + 60;
+          const velocity = dir.multiplyScalar(throwSpeed);
+
+          const mesh = new THREE.Mesh(this.geoSphere, this.matSphere);
+          mesh.position.copy(origin);
+          this.scene.add(mesh);
+
+          this.projectiles.push({
+            mesh,
+            prevPos: origin.clone(),
+            velocity,
+            age: 0,
+            volley: volleyTracker
+          });
+        }
+      }
+
+      /**
+       * Devuelve cuántas esferas se lanzan por disparo según la racha consecutiva.
+       */
+      getMultishotCount() {
+        if (this.streak >= 10) return 3;
+        if (this.streak >= 5) return 2;
+        return 1;
+      }
+
+      /**
+       * Fractura cualquier cristal u obstáculo en 8 a 15 fragmentos triangulares/poliédricos.
+       */
+      shatterObstacle(obs, impactVelocity = null) {
+        if (obs.destroyed) return;
+        obs.destroyed = true;
+
+        const worldPos = obs.mesh.position.clone();
+        this.scene.remove(obs.mesh);
+        if (obs.customGeo) {
+          obs.mesh.geometry.dispose();
+        }
+
+        // Si es un cristal de recarga o su soporte, romper también el elemento enlazado
+        if (obs.linkedOther && !obs.linkedOther.destroyed) {
+          this.shatterObstacle(obs.linkedOther, impactVelocity);
+        }
+
+        // Seleccionar material adecuado para los fragmentos
+        let shardMat = this.matShardDanger;
+        if (obs.type === 'recharge') {
+          shardMat = this.matShardCyan;
+        } else if (obs.type === 'pedestal') {
+          shardMat = this.matShardPedestal;
+        }
+
+        const shardCount = 9 + Math.floor(Math.random() * 7); // Entre 9 y 15 fragmentos
+        const baseVel = impactVelocity
+          ? impactVelocity.clone().multiplyScalar(0.28)
+          : new THREE.Vector3(0, 2.5, -this.currentSpeed * 0.35);
+
+        for (let i = 0; i < shardCount; i++) {
+          const shardMesh = new THREE.Mesh(this.geoShard, shardMat);
+
+          // Dispersar el punto de origen dentro del volumen del cristal roto
+          shardMesh.position.set(
+            worldPos.x + (Math.random() - 0.5) * obs.halfExtents.x * 1.6,
+            worldPos.y + (Math.random() - 0.5) * obs.halfExtents.y * 1.6,
+            worldPos.z + (Math.random() - 0.5) * Math.max(0.4, obs.halfExtents.z * 1.6)
+          );
+
+          // Escala irregular triangular/poliédrica
+          shardMesh.scale.set(
+            0.55 + Math.random() * 1.15,
+            0.45 + Math.random() * 1.1,
+            0.25 + Math.random() * 0.65
+          );
+
+          shardMesh.rotation.set(
+            Math.random() * Math.PI * 2,
+            Math.random() * Math.PI * 2,
+            Math.random() * Math.PI * 2
+          );
+
+          const vel = new THREE.Vector3(
+            baseVel.x + (Math.random() - 0.5) * 14,
+            baseVel.y + 1.5 + Math.random() * 8.5,
+            baseVel.z + (Math.random() - 0.5) * 12
+          );
+
+          const rotVel = new THREE.Vector3(
+            (Math.random() - 0.5) * 16,
+            (Math.random() - 0.5) * 16,
+            (Math.random() - 0.5) * 16
+          );
+
+          this.scene.add(shardMesh);
+          this.shards.push({
+            mesh: shardMesh,
+            velocity: vel,
+            rotVel,
+            life: 0,
+            maxLife: 1.05 + Math.random() * 0.45
+          });
+        }
+      }
+
+      /**
+       * Maneja el acierto de una esfera sobre un cristal u obstáculo.
+       */
+      handleSphereHit(proj, obs) {
+        const isRechargeSource = obs.type === 'recharge' || obs.type === 'pedestal';
+
+        // Efecto de sonido cristalino
+        this.audio.playShatter(isRechargeSource);
+
+        // Fracturar el objeto
+        this.shatterObstacle(obs, proj.velocity);
+
+        // Puntuación extra por destruir cristales
+        this.bonusScore += isRechargeSource ? 25 : 15;
+
+        if (isRechargeSource) {
+          // Evitar sumar doble si la ráfaga ya contó o si ambos enlazados se rompen en el mismo frame
+          if (!obs._rewarded) {
+            obs._rewarded = true;
+            if (obs.linkedOther) obs.linkedOther._rewarded = true;
+
+            this.spheres += 3;
+            this.showFloatingDelta('+3', '#00e5ff');
+            this.updateHUD('gain');
+
+            // Destello sutil cian en la luz del jugador
+            this.playerLight.color.setHex(0x00e5ff);
+            this.playerLight.intensity = 2.2;
+          }
+
+          if (!proj.volley.hitRecharge) {
+            proj.volley.hitRecharge = true;
+            this.streak++;
+            this.updateHUD();
+          }
+        }
+      }
+
+      /**
+       * Penalización cuando la cámara colisiona contra un obstáculo peligroso no destruido.
+       */
+      handlePlayerCollision(obs) {
+        this.audio.playCrash();
+        this.shatterObstacle(obs);
+
+        // Restar 10 esferas y reiniciar la racha a 1 esfera
+        this.spheres = Math.max(0, this.spheres - 10);
+        this.streak = 0;
+
+        this.showFloatingDelta('-10', '#ff6e40');
+        this.updateHUD('loss');
+
+        // Sacudida de cámara y destello rojo suave en pantalla
+        this.shakeIntensity = 0.42;
+        this.playerLight.color.setHex(0xff6e40);
+        this.playerLight.intensity = 2.6;
+
+        this.damageFlashEl.classList.remove('opacity-0');
+        this.damageFlashEl.classList.add('opacity-100');
+        setTimeout(() => {
+          this.damageFlashEl.classList.remove('opacity-100');
+          this.damageFlashEl.classList.add('opacity-0');
+        }, 260);
+      }
+
+      /**
+       * Prueba de intersección continua (segmento A -> B contra caja orientada local de obstáculo).
+       * Evita que las esferas rápidas atraviesen paneles delgados entre fotogramas.
+       */
+      intersectSegmentObstacle(p0, p1, obs, sphereRadius = 0.26) {
+        obs.mesh.updateMatrixWorld();
+        const localStart = obs.mesh.worldToLocal(p0.clone());
+        const localEnd = obs.mesh.worldToLocal(p1.clone());
+
+        const minX = -obs.halfExtents.x - sphereRadius;
+        const maxX = obs.halfExtents.x + sphereRadius;
+        const minY = -obs.halfExtents.y - sphereRadius;
+        const maxY = obs.halfExtents.y + sphereRadius;
+        const minZ = -obs.halfExtents.z - sphereRadius;
+        const maxZ = obs.halfExtents.z + sphereRadius;
+
+        const d = localEnd.clone().sub(localStart);
+        let tMin = 0;
+        let tMax = 1;
+
+        const axes = ['x', 'y', 'z'];
+        const mins = [minX, minY, minZ];
+        const maxs = [maxX, maxY, maxZ];
+
+        for (let i = 0; i < 3; i++) {
+          const axis = axes[i];
+          const originVal = localStart[axis];
+          const dirVal = d[axis];
+
+          if (Math.abs(dirVal) < 1e-6) {
+            if (originVal < mins[i] || originVal > maxs[i]) {
+              return false;
+            }
+          } else {
+            let t1 = (mins[i] - originVal) / dirVal;
+            let t2 = (maxs[i] - originVal) / dirVal;
+            if (t1 > t2) {
+              const tmp = t1;
+              t1 = t2;
+              t2 = tmp;
+            }
+            tMin = Math.max(tMin, t1);
+            tMax = Math.min(tMax, t2);
+            if (tMin > tMax) return false;
+          }
+        }
+
+        return true;
+      }
+
+      /**
+       * Actualiza el HUD minimalista con animaciones de escala y barra de racha.
+       */
+      updateHUD(animType = null) {
+        this.hudSpheresEl.textContent = String(this.spheres);
+
+        if (animType === 'gain') {
+          this.hudSpheresEl.classList.remove('anim-gain', 'anim-loss');
+          void this.hudSpheresEl.offsetWidth;
+          this.hudSpheresEl.classList.add('anim-gain');
+        } else if (animType === 'loss') {
+          this.hudSpheresEl.classList.remove('anim-gain', 'anim-loss');
+          void this.hudSpheresEl.offsetWidth;
+          this.hudSpheresEl.classList.add('anim-loss');
+        }
+
+        const multishot = this.getMultishotCount();
+        if (multishot === 3) {
+          this.hudMultishotLabel.textContent = 'RACHA ×3 ESFERAS';
+          this.hudMultishotLabel.className = 'text-[10px] uppercase tracking-[0.24em] font-semibold text-[#00e5ff]';
+          this.hudStreakBar.style.width = '100%';
+        } else if (multishot === 2) {
+          this.hudMultishotLabel.textContent = 'RACHA ×2 ESFERAS';
+          this.hudMultishotLabel.className = 'text-[10px] uppercase tracking-[0.24em] font-semibold text-[#00e5ff]';
+          const progress = ((this.streak - 5) / 5) * 100;
+          this.hudStreakBar.style.width = `${Math.min(100, Math.max(0, progress))}%`;
+        } else {
+          this.hudMultishotLabel.textContent = this.streak > 0 ? `RACHA ${this.streak}/5` : '1 ESFERA';
+          this.hudMultishotLabel.className = 'text-[10px] uppercase tracking-[0.24em] font-medium text-[#b0bec5]';
+          const progress = (this.streak / 5) * 100;
+          this.hudStreakBar.style.width = `${Math.min(100, Math.max(0, progress))}%`;
+        }
+      }
+
+      /**
+       * Muestra una etiqueta flotante (+3 / -10) junto al contador de esferas.
+       */
+      showFloatingDelta(text, colorHex) {
+        const el = document.createElement('span');
+        el.textContent = text;
+        el.style.color = colorHex;
+        el.className = 'delta-badge block text-sm sm:text-base font-semibold tracking-wider tabular-nums';
+        this.hudDeltaContainer.appendChild(el);
+        setTimeout(() => {
+          el.remove();
+        }, 850);
+      }
+
+      /**
+       * Crea una onda visual sutil donde el usuario hace clic o toca la pantalla.
+       */
+      spawnTapRipple(x, y) {
+        const ripple = document.createElement('div');
+        ripple.className = 'tap-ripple';
+        ripple.style.left = `${x}px`;
+        ripple.style.top = `${y}px`;
+        this.rippleLayerEl.appendChild(ripple);
+        setTimeout(() => {
+          ripple.remove();
+        }, 460);
+      }
+
+      /**
+       * Registra eventos de ratón, pantalla táctil, redimensionado y botones de UI.
+       */
+      bindEvents() {
+        // Redimensionado fluido
+        window.addEventListener('resize', () => {
+          this.camera.aspect = window.innerWidth / window.innerHeight;
+          this.camera.updateProjectionMatrix();
+          this.renderer.setSize(window.innerWidth, window.innerHeight);
+          this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        });
+
+        // Disparo unificado para mouse y pantallas táctiles (pointerdown)
+        this.canvas.addEventListener('pointerdown', (e) => {
+          if (this.state !== 'PLAYING') return;
+          this.audio.init();
+          this.spawnTapRipple(e.clientX, e.clientY);
+          this.fireSpheres(e.clientX, e.clientY);
+        });
+
+        // Botón JUGAR
+        document.getElementById('btn-start').addEventListener('click', () => {
+          this.startGame();
+        });
+
+        // Botón REINTENTAR
+        document.getElementById('btn-retry').addEventListener('click', () => {
+          this.startGame();
+        });
+
+        // Botón Silenciar / Activar Audio
+        document.getElementById('btn-mute').addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.audio.init();
+          const muted = this.audio.toggleMute();
+          document.getElementById('icon-sound-on').classList.toggle('hidden', muted);
+          document.getElementById('icon-sound-off').classList.toggle('hidden', !muted);
+        });
+      }
+
+      /**
+       * Bucle principal de simulación y renderizado a 60 FPS.
+       */
+      animate(now) {
+        requestAnimationFrame(this.animate);
+
+        const dt = Math.min((now - this.lastFrameTime) / 1000, 0.05);
+        this.lastFrameTime = now;
+        this.elapsedTime += dt;
+
+        // 1. Movimiento sobre rieles hacia -Z
+        if (this.state === 'PLAYING') {
+          // Velocidad progresiva según distancia recorrida
+          this.currentSpeed = Math.min(this.maxSpeed, this.baseSpeed + this.distance * 0.016);
+          const dz = this.currentSpeed * dt;
+          this.playerZ -= dz;
+          this.distance += dz;
+
+          const speedRatio = (this.currentSpeed - this.baseSpeed) / (this.maxSpeed - this.baseSpeed);
+          this.audio.updateMusicIntensity(speedRatio);
+
+          // Actualizar contadores de distancia y puntuación
+          this.hudDistanceEl.textContent = `${Math.floor(this.distance)} m`;
+          const totalScore = Math.floor(this.distance) + this.bonusScore;
+          this.hudScoreEl.textContent = totalScore.toLocaleString('es-ES');
+        } else if (this.state === 'START') {
+          // Movimiento suave de cámara de fondo en pantalla de inicio
+          this.playerZ -= 11 * dt;
+        }
+
+        // 2. Balanceo orgánico de cámara (head-bob) + sacudida por impacto
+        const bobFreq = this.state === 'PLAYING' ? 5.2 + (this.currentSpeed - this.baseSpeed) * 0.12 : 3.2;
+        const bobY = Math.sin(this.elapsedTime * bobFreq) * 0.065;
+        const bobX = Math.cos(this.elapsedTime * bobFreq * 0.5) * 0.045;
+        const bobRoll = Math.sin(this.elapsedTime * bobFreq * 0.5) * 0.008;
+
+        let shakeX = 0;
+        let shakeY = 0;
+        if (this.shakeIntensity > 0.001) {
+          shakeX = (Math.random() - 0.5) * this.shakeIntensity;
+          shakeY = (Math.random() - 0.5) * this.shakeIntensity;
+          this.shakeIntensity *= Math.pow(0.03, dt);
+        } else {
+          this.shakeIntensity = 0;
+        }
+
+        this.camera.position.set(bobX + shakeX, 2.3 + bobY + shakeY, this.playerZ);
+        this.camera.rotation.z = bobRoll + shakeX * 0.12;
+
+        // Actualizar luz puntual que sigue al jugador
+        this.playerLight.position.set(0, 3.2, this.playerZ - 5.5);
+        this.playerLight.color.lerp(new THREE.Color(0xb0bec5), 4 * dt);
+        this.playerLight.intensity += (1.35 - this.playerLight.intensity) * 4 * dt;
+
+        // 3. Generación infinita por delante y limpieza detrás de la cámara
+        while (this.nextSegmentZ > this.playerZ - 165) {
+          this.spawnSegment(false);
+        }
+
+        for (let i = this.segments.length - 1; i >= 0; i--) {
+          if (this.segments[i].zEnd > this.playerZ + 16) {
+            this.scene.remove(this.segments[i].group);
+            this.segments.splice(i, 1);
+          }
+        }
+
+        // 4. Actualizar obstáculos animados y comprobar colisión con el jugador
+        for (let i = this.obstacles.length - 1; i >= 0; i--) {
+          const obs = this.obstacles[i];
+
+          if (obs.destroyed) {
+            this.obstacles.splice(i, 1);
+            continue;
+          }
+
+          // Rotación suave de cristales de recarga
+          if (obs.type === 'recharge') {
+            obs.mesh.rotation.y += obs.spinSpeed * dt;
+            obs.mesh.position.y = obs.baseY + Math.sin(this.elapsedTime * 3.2 + obs.id * 10) * 0.08;
+          }
+
+          // Animaciones de puertas corredizas y barras giratorias
+          if (obs.motion) {
+            if (obs.motion.kind === 'door') {
+              const offset = Math.sin(this.elapsedTime * obs.motion.speed + obs.motion.phase) * obs.motion.amp;
+              obs.mesh.position.x = obs.motion.baseX + obs.motion.dir * offset;
+            } else if (obs.motion.kind === 'rotate') {
+              obs.mesh.rotation.z += obs.motion.rotSpeed * dt;
+            }
+          }
+
+          // Colisión jugador vs. obstáculo peligroso al cruzar su plano Z
+          if (this.state === 'PLAYING' && obs.type === 'danger') {
+            const dz = Math.abs(obs.mesh.position.z - this.camera.position.z);
+            if (dz < obs.halfExtents.z + 0.55) {
+              // Transformar posición de la cámara al espacio local del obstáculo (soporta rotación y puertas móviles)
+              obs.mesh.updateMatrixWorld();
+              const localCam = obs.mesh.worldToLocal(this.camera.position.clone());
+              const playerHalfW = 0.72;
+              const playerHalfH = 1.15;
+
+              if (
+                Math.abs(localCam.x) < obs.halfExtents.x + playerHalfW &&
+                Math.abs(localCam.y) < obs.halfExtents.y + playerHalfH
+              ) {
+                this.handlePlayerCollision(obs);
+                this.obstacles.splice(i, 1);
+                continue;
+              }
+            }
+          }
+
+          // Limpiar obstáculos que quedaron detrás de la cámara
+          if (obs.mesh.position.z > this.playerZ + 12) {
+            this.scene.remove(obs.mesh);
+            if (obs.customGeo) obs.mesh.geometry.dispose();
+            this.obstacles.splice(i, 1);
+          }
+        }
+
+        // 5. Actualizar física parabólica de esferas lanzadas y colisiones continuas
+        const gravity = 14.5;
+        for (let i = this.projectiles.length - 1; i >= 0; i--) {
+          const proj = this.projectiles[i];
+          proj.age += dt;
+          proj.prevPos.copy(proj.mesh.position);
+
+          proj.velocity.y -= gravity * dt;
+          proj.mesh.position.addScaledVector(proj.velocity, dt);
+
+          // Rebote ligero en el suelo si cae bajo
+          if (proj.mesh.position.y < 0.24) {
+            proj.mesh.position.y = 0.24;
+            proj.velocity.y = Math.abs(proj.velocity.y) * 0.48;
+            proj.velocity.x *= 0.85;
+            proj.velocity.z *= 0.85;
+          }
+
+          // Comprobar impacto contra obstáculos/cristales mediante segmento continuo
+          let hitSomething = false;
+          for (const obs of this.obstacles) {
+            if (obs.destroyed) continue;
+            if (this.intersectSegmentObstacle(proj.prevPos, proj.mesh.position, obs, 0.28)) {
+              this.handleSphereHit(proj, obs);
+              // La esfera conserva parte de su momento tras atravesar el cristal
+              proj.velocity.multiplyScalar(0.72);
+              hitSomething = true;
+              break;
+            }
+          }
+
+          // Eliminar esfera si expiró o quedó detrás de la cámara
+          const expired = proj.age > 2.2 || proj.mesh.position.z > this.playerZ + 5 || (hitSomething && proj.velocity.length() < 12);
+          if (expired) {
+            this.scene.remove(proj.mesh);
+            this.projectiles.splice(i, 1);
+
+            // Verificar si toda la ráfaga terminó sin acertar ningún cristal de recarga
+            proj.volley.activeCount--;
+            if (proj.volley.activeCount <= 0 && !proj.volley.hitRecharge && this.state === 'PLAYING') {
+              if (this.streak > 0) {
+                this.streak = 0;
+                this.updateHUD();
+              }
+            }
+          }
+        }
+
+        // 6. Actualizar física de fragmentos de cristal fracturados
+        for (let i = this.shards.length - 1; i >= 0; i--) {
+          const shard = this.shards[i];
+          shard.life += dt;
+
+          if (shard.life >= shard.maxLife || shard.mesh.position.z > this.playerZ + 10) {
+            this.scene.remove(shard.mesh);
+            this.shards.splice(i, 1);
+            continue;
+          }
+
+          shard.velocity.y -= 19.5 * dt;
+          shard.mesh.position.addScaledVector(shard.velocity, dt);
+          shard.mesh.rotation.x += shard.rotVel.x * dt;
+          shard.mesh.rotation.y += shard.rotVel.y * dt;
+          shard.mesh.rotation.z += shard.rotVel.z * dt;
+
+          // Rebote en el suelo
+          if (shard.mesh.position.y < 0.08) {
+            shard.mesh.position.y = 0.08;
+            shard.velocity.y = Math.abs(shard.velocity.y) * 0.35;
+            shard.velocity.x *= 0.7;
+            shard.velocity.z *= 0.7;
+          }
+
+          // Reducción suave de escala al final de su vida útil
+          const lifeRatio = shard.life / shard.maxLife;
+          if (lifeRatio > 0.65) {
+            const shrink = Math.max(0.01, 1 - (lifeRatio - 0.65) / 0.35);
+            shard.mesh.scale.multiplyScalar(Math.pow(shrink, dt * 8));
+          }
+        }
+
+        // 7. Comprobar condición de Game Over (0 esferas y sin proyectiles activos en el aire)
+        if (this.state === 'PLAYING') {
+          if (this.spheres <= 0) {
+            if (this.projectiles.length === 0) {
+              this.gameOverGraceTimer += dt;
+              if (this.gameOverGraceTimer >= 0.35) {
+                this.triggerGameOver();
+              }
+            } else {
+              this.gameOverGraceTimer = 0;
+            }
+          } else {
+            this.gameOverGraceTimer = 0;
+          }
+        }
+
+        // 8. Renderizar cuadro
+        this.renderer.render(this.scene, this.camera);
+      }
+    }
+
+    // Iniciar la aplicación cuando el DOM y Three.js estén listos
+    window.addEventListener('load', () => {
+      window.prismaApp = new PrismaGame();
+    });
+  </script>
+</body>
+</html>
