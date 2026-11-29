@@ -7,7 +7,7 @@ Prototipo de videojuego arcade en primera persona sobre rieles desarrollado en u
 ## Jugar Online y Descargar
 
 - **Jugar en el navegador:** https://strangeghost93.github.io/PRISMA-GAME/
-- **Descargar el juego (.zip):** [Descargar última versión](https://github.com/StrangeGhost93/PRISMA-GAME/archive/refs/heads/main.zip)
+- **Descargar el juego (.zip):** https://github.com/StrangeGhost93/PRISMA-GAME/archive/refs/heads/master.zip
 
 ---
 
