@@ -6,13 +6,13 @@ Prototipo de videojuego arcade en primera persona sobre rieles desarrollado en u
 
 ## Jugar Online y Descargar
 
-- **Jugar en el navegador:** [https://TU-USUARIO.github.io/NOMBRE-DEL-REPO/](https://TU-USUARIO.github.io/NOMBRE-DEL-REPO/)
-- **Descargar el juego (.zip):** [Descargar última versión](https://github.com/TU-USUARIO/NOMBRE-DEL-REPO/archive/refs/heads/main.zip)
+- **Jugar en el navegador:** https://strangeghost93.github.io/PRISMA-GAME/
+- **Descargar el juego (.zip):** [Descargar última versión](https://github.com/StrangeGhost93/PRISMA-GAME/archive/refs/heads/main.zip)
 
 ---
 
 ## Características
-
+https://strangeghost93.github.io/PRISMA-GAME/
 - **100% Autocontenido:** Sin dependencias de compilación, modelos `.glb`, texturas externas ni archivos `.mp3`. Todo corre desde un único `index.html`.
 - **Renderizado 3D:** Iluminación dinámica, niebla exponencial (`FogExp2`) y materiales translúcidos (`MeshPhysicalMaterial`) para simular cristal.
 - **Audio Procedural en Tiempo Real:** Efectos metálicos de lanzamiento, rotura cristalina con ruido blanco filtrado, impactos graves y música ambiental adaptativa sintetizados mediante **Web Audio API**.
